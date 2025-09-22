@@ -6,6 +6,8 @@ import spaces
 from typing import Optional, Tuple
 from funasr import AutoModel
 from pathlib import Path
+import yt_dlp
+from pydub import AudioSegment
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 if os.environ.get("HF_REPO_ID", "").strip() == "":
     os.environ["HF_REPO_ID"] = "openbmb/VoxCPM-0.5B"
@@ -110,6 +112,92 @@ class VoxCPMDemo:
         )
         return (16000, wav)
 
+    def download_youtube_audio(
+        self,
+        youtube_url: str,
+        start_time_str: str,
+        end_time_str: str,
+        output_filename: str = "my_reference_voice.wav",
+    ) -> str:
+        """
+        Downloads audio from YouTube URL and converts to WAV with optional time range.
+        
+        Args:
+            youtube_url: YouTube video URL
+            start_time_str: Start time in mm:ss format
+            end_time_str: End time in mm:ss format
+            output_filename: Output WAV filename
+        
+        Returns:
+            Path to the generated WAV file
+        """
+        def parse_time(time_str):
+            try:
+                parts = time_str.strip().split(":")
+                if len(parts) != 2:
+                    raise ValueError("Invalid format. Use mm:ss")
+                minutes = int(parts[0])
+                seconds = int(parts[1])
+                return minutes * 60 + seconds
+            except ValueError as e:
+                print(f"Invalid time format: {e}. Using 0 seconds.")
+                return 0.0
+        
+        start_time = parse_time(start_time_str)
+        end_time = parse_time(end_time_str)
+        
+        try:
+            # Download audio using yt-dlp
+            ydl_opts = {
+                'format': 'bestaudio/best',
+                'postprocessors': [{
+                    'key': 'FFmpegExtractAudio',
+                    'preferredcodec': 'mp3',
+                    'preferredquality': '192',
+                }],
+                'outtmpl': 'temp_audio.%(ext)s',  # Temporary file name
+            }
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info_dict = ydl.extract_info(youtube_url, download=True)
+            
+            # The postprocessor creates temp_audio.mp3
+            audio_file_path = 'temp_audio.mp3'
+            
+            # Convert to WAV using pydub
+            audio = AudioSegment.from_file(audio_file_path)
+            
+            # Slice the audio if start and end times are provided
+            start_ms = int(start_time * 1000)
+            end_ms = int(end_time * 1000)
+            if start_ms > 0 or end_ms < len(audio):
+                audio = audio[start_ms:end_ms]
+            
+            audio.export(output_filename, format="wav")
+            
+            # Clean up temporary file
+            try:
+                os.remove(audio_file_path)
+            except OSError:
+                pass
+            
+            print(f"Successfully downloaded audio from {youtube_url} ({start_time}s to {end_time}s) and converted to {output_filename}")
+            
+            # Load the exported WAV for playback in Gradio
+            import soundfile as sf
+            audio_data, sample_rate = sf.read(output_filename)
+            
+            # Clean up the file after loading
+            try:
+                os.remove(output_filename)
+            except OSError:
+                pass
+            
+            return (sample_rate, audio_data)
+        
+        except Exception as e:
+            print(f"An error occurred: {e}")
+            raise
+
 
 # ---------- UI Builders ----------
 
@@ -190,11 +278,45 @@ def create_demo_interface(demo: VoxCPMDemo):
               **调高**：为更好地贴合提示音频的风格或输入文本。
 
             ### Inference Timesteps｜推理时间步
-            - **Lower** for faster synthesis speed.  
+            - **Lower** for faster synthesis speed.
               **调低**：合成速度更快。
-            - **Higher** for better synthesis quality.  
+            - **Higher** for better synthesis quality.
               **调高**：合成质量更佳。
             """)
+
+        # Youtube Download Accordion
+        with gr.Accordion("📥 Youtube Download", open=False):
+            with gr.Row():
+                youtube_url = gr.Textbox(
+                    label="YouTube URL",
+                    placeholder="Enter YouTube video URL (e.g., https://www.youtube.com/watch?v=...)",
+                    lines=1
+                )
+            
+            with gr.Row():
+                start_time = gr.Textbox(
+                    label="Start Time",
+                    placeholder="mm:ss (e.g., 00:30)",
+                    value="00:00",
+                    lines=1
+                )
+                end_time = gr.Textbox(
+                    label="End Time",
+                    placeholder="mm:ss (e.g., 01:30)",
+                    value="",
+                    lines=1
+                )
+            
+            output_filename = gr.Textbox(
+                label="Output Filename",
+                value="my_reference_voice.wav",
+                placeholder="Default: my_reference_voice.wav",
+                lines=1
+            )
+            
+            download_btn = gr.Button("Download Audio", variant="secondary")
+            
+            yt_audio_output = gr.Audio(label="Downloaded Audio")
 
         # Main controls
         with gr.Row():
@@ -259,6 +381,14 @@ def create_demo_interface(demo: VoxCPMDemo):
             api_name="generate",
         )
         prompt_wav.change(fn=demo.prompt_wav_recognition, inputs=[prompt_wav], outputs=[prompt_text])
+
+        # YouTube Download Wiring
+        download_btn.click(
+            fn=demo.download_youtube_audio,
+            inputs=[youtube_url, start_time, end_time, output_filename],
+            outputs=[yt_audio_output],
+            show_progress=True
+        )
 
     return interface
 

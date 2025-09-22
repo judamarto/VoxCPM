@@ -42,7 +42,9 @@ dependencies = [
     "sortedcontainers",
     "soundfile",
     "funasr",
-    "spaces"
+    "spaces",
+    "yt-dlp",
+    "pydub",
 ]
 
 [project.optional-dependencies]
