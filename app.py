@@ -181,18 +181,7 @@ class VoxCPMDemo:
                 pass
             
             print(f"Successfully downloaded audio from {youtube_url} ({start_time}s to {end_time}s) and converted to {output_filename}")
-            
-            # Load the exported WAV for playback in Gradio
-            import soundfile as sf
-            audio_data, sample_rate = sf.read(output_filename)
-            
-            # Clean up the file after loading
-            try:
-                os.remove(output_filename)
-            except OSError:
-                pass
-            
-            return (sample_rate, audio_data)
+            return output_filename
         
         except Exception as e:
             print(f"An error occurred: {e}")
@@ -315,8 +304,6 @@ def create_demo_interface(demo: VoxCPMDemo):
             )
             
             download_btn = gr.Button("Download Audio", variant="secondary")
-            
-            yt_audio_output = gr.Audio(label="Downloaded Audio")
 
         # Main controls
         with gr.Row():
@@ -382,11 +369,11 @@ def create_demo_interface(demo: VoxCPMDemo):
         )
         prompt_wav.change(fn=demo.prompt_wav_recognition, inputs=[prompt_wav], outputs=[prompt_text])
 
-        # YouTube Download Wiring
+        # YouTube Download Wiring - automatically set as prompt speech
         download_btn.click(
             fn=demo.download_youtube_audio,
             inputs=[youtube_url, start_time, end_time, output_filename],
-            outputs=[yt_audio_output],
+            outputs=[prompt_wav],
             show_progress=True
         )
 
